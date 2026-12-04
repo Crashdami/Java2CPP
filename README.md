@@ -1,64 +1,79 @@
 # NexusGuard J2C
 
-Java-to-C++ transpiler and obfuscator that turns `@Native` methods into JNI
-implementations and ships a native DLL alongside the output jar.
+Переводит методы с `@Native` из Java в C++ и кладёт собранную DLL в выходной JAR. Модуль называется `obfuscator`.
 
-## Highlights
+## Сборка
 
-- Marks Java methods with `ru.nexusguard.protection.annotations.Native`.
-- Generates C++ sources and a CMake project.
-- Rewrites annotated methods to `native` and injects a runtime loader.
-- Packs `ru/nexusguard/protection/native/library.dll` into the output jar.
-- Uses a lightweight native VM stack for translated bytecode.
+Проверено на Windows x64, JDK 25, Clang 19.1.7 и CMake с Ninja. Java-код инструмента собирается для Java 17. Для локального Fabric 1.21.11 использовался JDK 25; сама игра требует Java 21 или новее.
 
-## Project layout
-
-- `obfusactor/` - transpiler and jar rewriter (Gradle app).
-- `testjar/` - sample jar for quick validation.
-
-## Requirements
-
-- Java 23
-- Gradle (via wrapper)
-- CMake 3.16+
-- C++ toolchain (MSVC, clang, or gcc with JNI support)
-
-## Quick start
-
-Build the transpiler:
+Нужны JDK с JNI-заголовками, CMake 3.16+ и компилятор C++17. На Windows команды CMake запускаются из Developer PowerShell / x64 Native Tools Command Prompt, где доступен Windows SDK. `JAVA_HOME` должен указывать на выбранный JDK.
 
 ```powershell
-.\gradlew.bat :obfusactor:jar
+.\gradlew.bat :obfuscator:jar
+java -jar obfuscator/build/libs/obfuscator.jar input.jar output
+cmake -S output/cpp/output -B output/cpp/output/build
+cmake --build output/cpp/output/build --config Release
+java -jar obfuscator/build/libs/obfuscator.jar input.jar output
 ```
 
-Transpile a jar:
+Последняя команда повторно обрабатывает **исходный** `input.jar` и вшивает готовую `library.dll`. Первый проход без DLL нужен для генерации C++. Выходной JAR появляется в `output/input.jar`. После изменения входного кода или генератора нужно снова собрать C++ и повторить упаковку: старая DLL не подходит к новой сборке.
 
-```powershell
-java -jar obfusactor/build/libs/obfuscator.jar input.jar outDirectory -a
+Для запуска обработанного JAR на JDK 25 добавь `--enable-native-access=ALL-UNNAMED` в аргументы JVM. Для Fabric это аргумент запуска игры в лаунчере.
+
+Для CPU с AVX2 можно добавить `-DNGEN_ENABLE_AVX2=ON` к первой команде CMake. По умолчанию эта настройка выключена; замеры ниже сделаны с AVX2. Автоматического выбора инструкций по CPU пока нет.
+
+```java
+import ru.nexusguard.protection.annotations.Native;
+
+public final class Calculations {
+    @Native
+    public static int sum(int[] values) {
+        int result = 0;
+        for (int i = 0; i < values.length; i++) result += values[i];
+        return result;
+    }
+}
 ```
 
-Build native DLL:
+Обрабатываются только методы с `@Native`. Старые ключи `-a` / `--all` принимаются для совместимости; без них тоже сканируется весь JAR.
 
-```powershell
-cmake -S outDirectory/cpp/output -B outDirectory/cpp/output/build
-cmake --build outDirectory/cpp/output/build --config Release
-```
+## Что поменялось в генераторе
 
-If you want the DLL embedded into the jar, run the transpiler again after the
-native build so the new `library.dll` is packaged.
+Стековая VM на `std::vector` убрана. Типы стека и локальных переменных разбираются через ASM, после чего генерируются обычные типизированные переменные C++. Для числовых методов и примитивных массивов есть отдельный быстрый путь.
 
-## Output layout
+Массивы берутся через JNI один раз на вызов, одинаковые аргументы используют один буфер. Для доказанного простого цикла генерируется вариант без повторных проверок границ. Если длины не подходят или анализ не смог доказать безопасность, остаются проверки Java. Буферы освобождаются и при исключениях. Одновременное изменение этих массивов из других потоков не подходит для такого пакетного расчёта.
 
-- `outDirectory/` - rewritten jar and runtime classes
-- `outDirectory/cpp/output/` - generated C++ sources + CMake project
-- `outDirectory/cpp/output/library.dll` - native library (after build)
+Объектные ссылки живут в ограниченной области одного вызова. Память под неё резервируется до выполнения Java-тела, повторные ссылки не требуют отдельных выделений памяти. `volatile`, неизвестные и унаследованные поля обрабатываются JVM. Кэшированный JNI-доступ используется только для подтверждённых обычных полей текущего класса.
 
-## Notes
+## Fabric и загрузчики
 
-- Only methods annotated with `@Native` are translated.
-- The runtime loader lives in `ru/nexusguard/protection/native/NativeRunner`.
-- JNI registration happens in `JNI_OnLoad`.
+Исходный Java-метод сохраняет имя, сигнатуру, виртуальную диспетчеризацию и `synchronized`. Он вызывает приватный synthetic native-метод со стабильным именем. Регистрация получает настоящий `Class<?>`, а не ищет классы мода по строкам в `JNI_OnLoad`. TCCL для этого не нужен.
 
-## Warning
+Вызовы Java, `super`, доступ к полям, константы и `invokedynamic` остаются в маленьких Java-мостах того же класса. Поэтому Loom видит ссылки на Minecraft и ремапит их вместе с модом. Захваченные аргументы лямбд и вызовы интерфейсов исполняет сама JVM. Числовое тело и управление потоком переносятся в C++; символьные ссылки и часть констант по этой причине остаются видны в Java-байткоде.
 
-Some opcodes may not be supported yet. This project will be updated soon.
+У каждого обработанного JAR свой пакет runtime и свой JNI-символ регистрации. Метаданные привязаны к конкретному классу, слабая ссылка не удерживает его загрузчик навсегда. Два обработанных JAR могут работать в одном загрузчике.
+
+Порядок для Fabric 1.21.11: собрать dev JAR → обработать J2C → собрать DLL → снова упаковать исходный dev JAR → выполнить Loom remap. Проверка проводилась через production run task Loom, а не только в named dev-среде: открытие `Screen`, `super.init()`, унаследованные protected-методы, виртуальный `mouseClicked` и callback кнопки прошли в `KnotClassLoader`. [Документация production run tasks](https://docs.fabricmc.net/develop/loom/production-run-tasks).
+
+## Проверки и скорость
+
+Локальный Maven-стенд с JMH и Fabric-проектом хранится отдельно от публикуемых файлов. Есть сравнения с исходным Java-кодом для арифметики, массивов, исключений, мониторов, строк, лямбд и наследования. Выполнены 320 022 числовых проверки, 130 848 проверок массивов, 8 000 проверок коротких/null/общих массивов, 10 000 передач данных через `volatile`, 16 000 вызовов из разных потоков в разных загрузчиках. Длинный объектный цикл и ловля `StackOverflowError` тоже проверены с `-Xcheck:jni -Xverify:all`.
+
+Итоговые замеры: Windows x64, Xeon E5-2670 v3, JDK 25.0.4.1, Clang 19.1.7, AVX2. В JMH используются три отдельных JVM, пять прогревочных и семь измерительных итераций на каждую JVM. Результаты и ограничения — в [разборе изменений](docs/review.md).
+
+| Нагрузка | Java | Native | Изменение времени |
+| --- | ---: | ---: | ---: |
+| Физика 128 шагов, 256 объектов | 243.97 мкс | 203.04 мкс | -16.8% |
+| Физика 128 шагов, 4096 объектов | 4343.74 мкс | 3043.45 мкс | -29.9% |
+| Один increment | 2.49 нс | 21.12 нс | +749.4% |
+| Захватывающие лямбды и method reference | 2.44 нс | 1259.15 нс | в 516 раз дольше |
+
+В production-стенде Fabric медиана CPU-времени обновления 256 сущностей снизилась с 564.11 до 495.41 мкс (−12.18%).
+
+Победа над Java зависит от нагрузки. Длинный расчёт может окупить JNI-переход; короткие методы и лямбды с возвратами в JVM могут стать медленнее. Ускорение CPU-расчёта сущностей не означает такой же прирост FPS всей игры.
+
+## Ограничения
+
+`@Native` на конструкторах, `<clinit>`, конкретных методах интерфейса и самих Mixin-классах пока отклоняется с ошибкой. Обычные классы, реализующие интерфейсы или наследующие Minecraft API, поддерживаются. Из Mixin можно вызывать обычный обработанный класс. Неизвестный байткод не заменяется нулём или `null`: генерация завершается ошибкой. Multi-release-варианты выбранного класса пока тоже отклоняются.
+
+Упаковка рассчитана на Windows DLL. Подписи исходного JAR после изменения классов удаляются вместе с устаревшими digest-атрибутами. При необходимости готовый JAR нужно подписать заново. Полный обзор найденных проблем и список научных работ находятся в [docs/review.md](docs/review.md).

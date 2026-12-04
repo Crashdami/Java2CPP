@@ -1,0 +1,31 @@
+plugins {
+    id 'application'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+dependencies {
+    implementation 'org.ow2.asm:asm:9.11.1'
+    implementation 'org.ow2.asm:asm-tree:9.11.1'
+    implementation 'org.ow2.asm:asm-commons:9.11.1'
+    implementation 'org.ow2.asm:asm-analysis:9.11.1'
+}
+
+application {
+    mainClass = 'ru.nexusguard.protection.transpiler.TranspilerMain'
+}
+
+jar {
+    archiveBaseName = 'obfuscator'
+    archiveVersion = ''
+    archiveClassifier = ''
+    manifest {
+        attributes 'Main-Class': application.mainClass.get()
+    }
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

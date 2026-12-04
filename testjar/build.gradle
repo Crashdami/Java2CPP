@@ -3,13 +3,11 @@ plugins {
 }
 
 dependencies {
-    implementation project(':obfusactor')
+    implementation project(':obfuscator')
 }
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(23)
-    }
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
 }
 
 application {
