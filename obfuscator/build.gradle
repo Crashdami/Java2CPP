@@ -14,7 +14,7 @@ dependencies {
 }
 
 application {
-    mainClass = 'ru.nexusguard.protection.transpiler.TranspilerMain'
+    mainClass = 'ru.wudeno.j2cpp.J2Cpp'
 }
 
 jar {
@@ -41,7 +41,7 @@ tasks.register('verifyGenerator', JavaExec) {
     group = 'verification'
     dependsOn tasks.named('generatorChecksClasses')
     classpath = sourceSets.generatorChecks.runtimeClasspath
-    mainClass = 'ru.nexusguard.protection.transpiler.GeneratorChecks'
+    mainClass = 'ru.wudeno.j2cpp.GeneratorChecks'
 }
 
 tasks.named('check') { dependsOn tasks.named('verifyGenerator') }

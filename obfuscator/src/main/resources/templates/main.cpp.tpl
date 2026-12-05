@@ -1,4 +1,4 @@
-#include "native_vm.hpp"
+#include "native_runtime.hpp"
 #include "numeric_runtime.hpp"
 #include <cstring>
 
@@ -21,7 +21,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 extern "C" JNIEXPORT jlong JNICALL {{REGISTER_SYMBOL}}(
         JNIEnv* env, jclass, jstring key, jclass clazz) {
     if (!key || !clazz) {
-        ng::numeric::throwException(env, "java/lang/NullPointerException", "Missing native registration arguments");
+        j2cpp::numeric::throwException(env, "java/lang/NullPointerException", "Missing native registration arguments");
         return 0;
     }
     const char* chars = env->GetStringUTFChars(key, nullptr);
@@ -32,17 +32,17 @@ extern "C" JNIEXPORT jlong JNICALL {{REGISTER_SYMBOL}}(
     }
     env->ReleaseStringUTFChars(key, chars);
     if (!registration) {
-        ng::numeric::throwException(env, "java/lang/UnsatisfiedLinkError", "Native code does not match this jar; rebuild C++ and repack the jar");
+        j2cpp::numeric::throwException(env, "java/lang/UnsatisfiedLinkError", "Native code does not match this jar; rebuild C++ and repack the jar");
         return 0;
     }
     try { return registration(env, clazz); }
     catch (const std::bad_alloc&) {
-        if (!env->ExceptionCheck()) ng::numeric::throwException(env, "java/lang/OutOfMemoryError", "Native registration allocation failed");
+        if (!env->ExceptionCheck()) j2cpp::numeric::throwException(env, "java/lang/OutOfMemoryError", "Native registration allocation failed");
         return 0;
     }
 }
 
 extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_8) == JNI_OK) ng::runtime::releaseContexts(env);
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_8) == JNI_OK) j2cpp::runtime::releaseContexts(env);
 }

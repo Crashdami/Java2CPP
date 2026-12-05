@@ -8,13 +8,13 @@
 #include <type_traits>
 
 #if defined(_MSC_VER)
-#define NG_FORCEINLINE __forceinline
-#define NG_NOINLINE __declspec(noinline)
+#define J2CPP_FORCEINLINE __forceinline
+#define J2CPP_NOINLINE __declspec(noinline)
 #else
-#define NG_FORCEINLINE inline __attribute__((always_inline))
-#define NG_NOINLINE __attribute__((noinline))
+#define J2CPP_FORCEINLINE inline __attribute__((always_inline))
+#define J2CPP_NOINLINE __attribute__((noinline))
 #endif
-namespace ng::numeric {
+namespace j2cpp::numeric {
 template<class T, class U> inline T fromBits(U bits) {
     static_assert(sizeof(T) == sizeof(U));
     T value; std::memcpy(&value, &bits, sizeof(value)); return value;
@@ -56,7 +56,7 @@ inline void divideByZero(JNIEnv* env) {
     jclass cls = env->FindClass("java/lang/ArithmeticException");
     if (cls) { env->ThrowNew(cls, "/ by zero"); env->DeleteLocalRef(cls); }
 }
-NG_NOINLINE inline void throwException(JNIEnv* env, const char* type, const char* message) {
+J2CPP_NOINLINE inline void throwException(JNIEnv* env, const char* type, const char* message) {
     jclass cls = env->FindClass(type);
     if (cls) { env->ThrowNew(cls, message); env->DeleteLocalRef(cls); }
 }
@@ -65,11 +65,11 @@ struct ArrayView {
     void* data = nullptr;
     jint length = -1;
     char kind = 0;
-    NG_FORCEINLINE bool notNull(JNIEnv* env) const {
+    J2CPP_FORCEINLINE bool notNull(JNIEnv* env) const {
         if (length >= 0) return true;
         throwException(env, "java/lang/NullPointerException", "null array"); return false;
     }
-    NG_FORCEINLINE bool check(JNIEnv* env, jint index) const {
+    J2CPP_FORCEINLINE bool check(JNIEnv* env, jint index) const {
         if (!notNull(env)) return false;
         if (static_cast<uint32_t>(index) < static_cast<uint32_t>(length)) return true;
         throwException(env, "java/lang/ArrayIndexOutOfBoundsException", "array index out of bounds"); return false;

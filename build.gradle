@@ -1,5 +1,5 @@
 allprojects {
-    group = 'tech.transpiler'
+    group = 'ru.wudeno.j2cpp'
     version = '1.0-SNAPSHOT'
 
     repositories {

@@ -1,2 +1,2 @@
-rootProject.name = 'J2C'
+rootProject.name = 'J2CPP'
 include 'obfuscator', 'testjar'

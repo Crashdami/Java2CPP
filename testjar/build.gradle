@@ -11,5 +11,5 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 application {
-    mainClass = 'tech.transpiler.testjar.HelloNative'
+    mainClass = 'ru.wudeno.j2cpp.example.HelloNative'
 }
