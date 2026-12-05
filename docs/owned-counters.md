@@ -13,6 +13,9 @@
 Поддерживается узкая форма: приватное изменяемое поле `int`, обёртка с постинкрементом и вызовом чистого публичного статического `@Native` метода `(int) -> int` в публичном классе, один цикл `do/while` без дополнительных входов и выходов. Прямой вызов переносится в другой класс, поэтому доступность проверяется и вне исходных package/nest. Известные локальные лямбды проверяются тем же анализом, что используется для JIT-тел из DLL.
 
 ```java
+import ru.nexusguard.protection.annotations.Native;
+import ru.nexusguard.protection.annotations.ThreadOwned;
+
 @ThreadOwned
 public final class Counter {
     private int value;
@@ -25,6 +28,20 @@ public final class Counter {
     public static int increment(int x) {
         return x + 1;
     }
+}
+```
+
+Классы состояния, чистого ядра и вызывающего цикла должны входить во входной JAR. Проход обрабатывает классы этого JAR; для такого цикла в другом классе достаточно следующей формы:
+
+```java
+public static int[] run(Counter counter, int count) {
+    int[] values = new int[count];
+    if (count == 0) return values;
+    int i = 0;
+    do {
+        values[i++] = counter.next();
+    } while (i < count);
+    return values;
 }
 ```
 
