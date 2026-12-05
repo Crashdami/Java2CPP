@@ -89,6 +89,26 @@ public final class JavaBridgeRegistry implements Opcodes {
         throw new IllegalArgumentException("No bridge for opcode " + insn.getOpcode());
     }
 
+    public Bridge validateFactories(java.util.List<InvokeDynamicInsnNode> factories) {
+        MethodNode method = create("()V");
+        for (InvokeDynamicInsnNode factory : factories) {
+            for (Type argument : Type.getArgumentTypes(factory.desc)) {
+                int opcode = switch (argument.getSort()) {
+                    case Type.LONG -> LCONST_0;
+                    case Type.FLOAT -> FCONST_0;
+                    case Type.DOUBLE -> DCONST_0;
+                    case Type.ARRAY, Type.OBJECT -> ACONST_NULL;
+                    default -> ICONST_0;
+                };
+                method.visitInsn(opcode);
+            }
+            factory.accept(method);
+            method.visitInsn(POP);
+        }
+        method.visitInsn(RETURN);
+        return new Bridge(methods.indexOf(method), method.name, method.desc);
+    }
+
     public Bridge classLiteral(String internalName) {
         return operation(new LdcInsnNode(Type.getObjectType(internalName)), OBJECT);
     }

@@ -29,3 +29,19 @@ jar {
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
+
+sourceSets {
+    generatorChecks {
+        compileClasspath += sourceSets.main.output + configurations.runtimeClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath
+    }
+}
+
+tasks.register('verifyGenerator', JavaExec) {
+    group = 'verification'
+    dependsOn tasks.named('generatorChecksClasses')
+    classpath = sourceSets.generatorChecks.runtimeClasspath
+    mainClass = 'ru.nexusguard.protection.transpiler.GeneratorChecks'
+}
+
+tasks.named('check') { dependsOn tasks.named('verifyGenerator') }

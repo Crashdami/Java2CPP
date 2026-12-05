@@ -9,7 +9,7 @@ import java.util.ArrayList;
 
 public final class NativeClassRewriter implements Opcodes {
     private static final String CALL = "(Ljava/lang/String;Ljava/lang/Class;)J";
-    private static final String CONTEXT = "$ng$context";
+    private static final String BOOTSTRAP = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;Ljava/lang/String;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/CallSite;";
 
     public ClassRewrite rewrite(byte[] bytes, CppClassOutput output) {
         ClassNode node = new ClassNode(); new ClassReader(bytes).accept(node, 0);
@@ -25,24 +25,24 @@ public final class NativeClassRewriter implements Opcodes {
             method.instructions.clear(); method.tryCatchBlocks.clear(); method.localVariables = null;
             method.visibleLocalVariableAnnotations = null; method.invisibleLocalVariableAnnotations = null;
             NativeMethodCollector.removeAnnotation(method);
-            Label ready = new Label();
-            method.visitFieldInsn(GETSTATIC, node.name, CONTEXT, "J");
-            method.visitInsn(LCONST_0); method.visitInsn(LCMP); method.visitJumpInsn(IFNE, ready);
-            registerCall(method, node.name, output.classKey(), output.runnerInternalName());
-            method.visitLabel(ready); method.visitFrame(F_SAME, 0, null, 0, null);
-            method.visitFieldInsn(GETSTATIC, node.name, CONTEXT, "J");
+            var binding = output.bindings().stream().filter(b -> b.javaName().equals(nativeName)).findFirst().orElseThrow();
+            if (!binding.leafSymbol().isEmpty()) generated.add(new MethodNode(ASM9,
+                    ACC_PRIVATE | ACC_STATIC | ACC_NATIVE | ACC_SYNTHETIC, nativeName + "$bytecode", "()[B", null, null));
+            Handle validation = new Handle(H_INVOKESTATIC, binding.validationMethod().isEmpty() ? output.runnerInternalName() : node.name,
+                    binding.validationMethod().isEmpty() ? "noOp" : binding.validationMethod(), "()V", false);
             int slot = 0;
             if (!isStatic) { method.visitVarInsn(ALOAD, 0); slot = 1; }
             for (Type arg : Type.getArgumentTypes(method.desc)) {
                 method.visitVarInsn(arg.getOpcode(ILOAD), slot); slot += arg.getSize();
             }
-            method.visitMethodInsn(INVOKESTATIC, node.name, nativeName, nativeDesc, false);
+            method.visitInvokeDynamicInsn(nativeName, erased,
+                    new Handle(H_INVOKESTATIC, output.runnerInternalName(), "bootstrap", BOOTSTRAP, false),
+                    output.classKey(), binding.leafSymbol(), validation);
             Type result = Type.getReturnType(method.desc);
             if (result.getSort() == Type.OBJECT || result.getSort() == Type.ARRAY) method.visitTypeInsn(CHECKCAST, result.getInternalName());
             method.visitInsn(result.getOpcode(IRETURN));
             method.maxLocals = slot; method.maxStack = 0;
         }
-        node.fields.add(new FieldNode(ACC_PRIVATE | ACC_STATIC | ACC_VOLATILE | ACC_SYNTHETIC, CONTEXT, "J", null, null));
         node.methods.addAll(generated); node.methods.addAll(output.bridges());
         MethodNode clinit = node.methods.stream().filter(m -> m.name.equals("<clinit>")).findFirst().orElse(null);
         if (clinit == null) {
@@ -60,6 +60,6 @@ public final class NativeClassRewriter implements Opcodes {
     private void registerCall(MethodNode method, String owner, String key, String runner) {
         method.visitLdcInsn(key); method.visitLdcInsn(Type.getObjectType(owner));
         method.visitMethodInsn(INVOKESTATIC, runner, "call", CALL, false);
-        method.visitFieldInsn(PUTSTATIC, owner, CONTEXT, "J");
+        method.visitInsn(POP2);
     }
 }

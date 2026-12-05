@@ -202,7 +202,7 @@ public final class LinkedMethodEmitter implements Opcodes {
     private boolean direct(MethodInsnNode call, MethodModel caller, Map<String, MethodModel> methods, int depth, CodeWriter out) {
         if (call.getOpcode() != INVOKESTATIC || !call.owner.equals(caller.ownerInternalName())) return false;
         MethodModel target = methods.get(call.name + call.desc);
-        if (target == null || (target.access() & ACC_SYNCHRONIZED) != 0) return false;
+        if (target == null || (target.access() & ACC_SYNCHRONIZED) != 0 || !target.bootstrapChecks().isEmpty()) return false;
         // Only leaf kernels bypass Java dispatch; recursive call graphs must retain
         // the JVM's stack-overflow checks and class/method entry behavior.
         if (new ScalarMethodEmitter().tryEmit(target) == null) return false;

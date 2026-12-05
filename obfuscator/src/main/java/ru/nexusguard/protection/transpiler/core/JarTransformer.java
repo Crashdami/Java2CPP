@@ -12,6 +12,15 @@ public final class JarTransformer {
     public JarTransformer(NativeClassRewriter rewriter, RuntimeClassProvider runtime) { this.rewriter = rewriter; this.runtime = runtime; }
 
     public void transform(Path input, Path output, Map<String, CppClassOutput> plans) throws IOException {
+        transform(input, output, plans, Map.of());
+    }
+
+    public void transform(Path input, Path output, Map<String, CppClassOutput> plans,
+                          Map<String, byte[]> callerClasses) throws IOException {
+        if (callerClasses.keySet().stream().anyMatch(name -> !name.endsWith(".class")))
+            throw new IllegalArgumentException("Caller replacements must be class entries");
+        boolean rewritten = !plans.isEmpty() || !callerClasses.isEmpty();
+        Set<String> remainingCallers = new HashSet<>(callerClasses.keySet());
         input = input.toAbsolutePath().normalize(); output = output.toAbsolutePath().normalize();
         if (input.equals(output) || Files.exists(output) && Files.isSameFile(input, output)) throw new IllegalArgumentException("Output jar must differ from input jar");
         Files.createDirectories(output.getParent());
@@ -28,16 +37,19 @@ public final class JarTransformer {
                 while (entries.hasMoreElements()) {
                     JarEntry entry = entries.nextElement(); String name = entry.getName();
                     if (runtimeEntries.containsKey(name) || library != null && name.equals(libraryEntry)) continue;
-                    if (!plans.isEmpty() && (signature(name) || name.equalsIgnoreCase("META-INF/INDEX.LIST"))) continue;
+                    if (rewritten && (signature(name) || name.equalsIgnoreCase("META-INF/INDEX.LIST"))) continue;
                     byte[] data;
                     try (InputStream stream = jar.getInputStream(entry)) { data = stream.readAllBytes(); }
-                    if (!plans.isEmpty() && name.equalsIgnoreCase("META-INF/MANIFEST.MF")) data = unsignedManifest(data);
+                    if (rewritten && name.equalsIgnoreCase("META-INF/MANIFEST.MF")) data = unsignedManifest(data);
                     if (name.endsWith(".class")) {
+                        byte[] caller = callerClasses.get(name);
+                        if (caller != null) { data = caller; remainingCallers.remove(name); }
                         CppClassOutput plan = plans.get(name.substring(0, name.length() - 6));
                         if (plan != null) data = rewriter.rewrite(data, plan).bytecode();
                     }
                     write(target, written, name, data);
                 }
+                if (!remainingCallers.isEmpty()) throw new IOException("Caller classes missing from input jar: " + remainingCallers);
                 for (var entry : runtimeEntries.entrySet()) write(target, written, entry.getKey(), entry.getValue());
                 if (library != null) {
                     target.putNextEntry(new JarEntry(libraryEntry)); Files.copy(library, target); target.closeEntry();

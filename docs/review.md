@@ -76,3 +76,10 @@ Production-прогон Fabric 1.21.11 завершился без ошибки:
 13. Rosenfeld и др., [Processing Java UDFs in a C++ environment](https://research.ibm.com/publications/processing-java-udfs-in-a-c-environment). Пакетная обработка и повторное использование буферов уменьшают цену границы. Из этого не следует, что перенос любой функции в C++ даст выигрыш.
 
 Дополнительно использованы [спецификация JNI](https://docs.oracle.com/en/java/javase/25/docs/specs/jni/functions.html), [исходники JNI HotSpot 25](https://github.com/openjdk/jdk/blob/jdk-25%2B36/src/hotspot/share/prims/jni.cpp), [описание mappings Fabric](https://wiki.fabricmc.net/tutorial:mappings) и [production run tasks Loom](https://docs.fabricmc.net/develop/loom/production-run-tasks).
+
+
+## Продолжение коротких вызовов
+
+Добавлены специализация известных локальных лямбд и ConstantCallSite; DLL может передать проверенное малое тело обычному JIT, чтобы горячий вызов обходился без JNI. Ограничения и прежние замеры сохранены в [hybrid-leaves.md](hybrid-leaves.md). Исследование альтернативных представлений исходных функций и причины отклонения кандидатов — в [original-leaves-research.md](original-leaves-research.md).
+
+Отдельный проход оптимизирует вызывающие циклы только при явных контрактах владения состоянием и отсутствия доступа к нему у потребителей. Проверяются точный receiver, модули, иерархия, доступность прямого вызова, первая полная итерация и запись состояния при исключении. Сборка проходит 1856 проверок. Пять JVM и пять отдельных процессов Fabric подтвердили выигрыш на исходных функциях при преобразованном вызывающем коде. Это отдельная граница измерения; контроль с неизменённым JMH в increment остаётся на паритете. Полная методика — в [owned-counters.md](owned-counters.md).

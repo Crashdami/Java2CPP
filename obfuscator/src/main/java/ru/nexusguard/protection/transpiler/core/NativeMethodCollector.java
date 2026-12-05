@@ -11,12 +11,13 @@ import java.util.List;
 
 public final class NativeMethodCollector {
     private static final String NATIVE = "Lru/nexusguard/protection/annotations/Native;";
-    public ClassModel collect(ClassNode node) {
+    public ClassModel collect(ClassNode node) { return collect(node, java.util.Map.of()); }
+    public ClassModel collect(ClassNode node, java.util.Map<String, ClassNode> classes) {
         List<MethodModel> methods = new ArrayList<>();
         for (MethodNode method : node.methods) {
             if (!selected(method)) continue;
             if (method.name.startsWith("<")) throw new IllegalArgumentException("@Native constructors and class initializers are not supported: " + node.name + "." + method.name);
-            methods.add(new MethodModel(node.name, method));
+            methods.add(new ru.nexusguard.protection.transpiler.generator.LambdaSpecializer(node, classes).specialize(method));
         }
         if (methods.isEmpty()) return null;
         for (MethodNode method : node.methods) if (method.name.startsWith(NameUtil.GENERATED_PREFIX))

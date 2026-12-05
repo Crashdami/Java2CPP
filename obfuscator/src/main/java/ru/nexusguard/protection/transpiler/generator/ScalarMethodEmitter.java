@@ -67,7 +67,8 @@ public final class ScalarMethodEmitter implements Opcodes {
         out.indent();
         for (int i = 0; i < method.maxLocals(); i++) declare(out, "l", i);
         for (int i = 0; i < method.maxStack(); i++) declare(out, "s", i);
-        out.line("ng::numeric::ArrayScope<" + args.length + "> arrays(env);");
+        long arrayCount = java.util.Arrays.stream(args).filter(type -> type.getSort() == Type.ARRAY).count();
+        if (arrayCount != 0) out.line("ng::numeric::ArrayScope<" + arrayCount + "> arrays(env);");
         int slot = isStatic ? 0 : 1;
         for (int i = 0; i < args.length; i++) {
             if (args[i].getSort() == Type.ARRAY) {

@@ -28,7 +28,7 @@ public final class CppProjectGenerator {
         String buildKey = NameUtil.digest(fingerprint + RuntimeClassProvider.sourceFingerprint()
                 + outputs.values().stream().map(CppClassOutput::classKey).sorted().reduce("", String::concat));
         String runner = "ru/nexusguard/protection/native/g" + buildKey + "/NativeRunner";
-        outputs.replaceAll((name, o) -> new CppClassOutput(o.internalName(), o.fileName(), o.classKey(), o.code(), o.bridges(), runner));
+        outputs.replaceAll((name, o) -> new CppClassOutput(o.internalName(), o.fileName(), o.classKey(), o.code(), o.bridges(), runner, o.bindings()));
         Files.createDirectories(layout.outputDir());
         Files.writeString(layout.runtimeHeader(), runtime, StandardCharsets.US_ASCII);
         Files.writeString(layout.outputDir().resolve("numeric_runtime.hpp"), numeric, StandardCharsets.US_ASCII);

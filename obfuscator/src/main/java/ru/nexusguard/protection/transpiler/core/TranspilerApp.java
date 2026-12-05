@@ -46,10 +46,15 @@ public final class TranspilerApp {
         Files.createDirectories(args.outputDir());
 
         List<ClassSource> sources = classScanner.scan(args.inputJar());
+        // Ambiguous multi-release interface definitions cannot justify static SAM dispatch.
+        java.util.Map<String, ClassNode> symbols = new java.util.HashMap<>();
+        java.util.Set<String> ambiguous = new java.util.HashSet<>();
+        for (ClassSource source : sources) if (symbols.putIfAbsent(source.internalName(), source.node()) != null) ambiguous.add(source.internalName());
+        ambiguous.forEach(symbols::remove);
         List<ClassModel> models = new ArrayList<>();
         for (ClassSource source : sources) {
             ClassNode node = source.node();
-            ClassModel model = methodCollector.collect(node);
+            ClassModel model = methodCollector.collect(node, symbols);
             if (model != null) {
                 models.add(model);
             }
@@ -59,13 +64,16 @@ public final class TranspilerApp {
             if (sources.stream().filter(s -> s.internalName().equals(model.internalName())).count() != 1)
                 throw new IllegalArgumentException("Multi-release/duplicate native class is not supported: " + model.internalName());
         }
+        var callerOptimization = new ru.nexusguard.protection.transpiler.generator.OwnedCounterLoopOptimizer()
+                .optimize(args.inputJar(), symbols, models);
         OutputLayout layout = new OutputLayout(args.outputDir());
         var plans = projectGenerator.generate(layout, models);
 
         Path outputJar = args.outputDir().resolve(args.inputJar().getFileName());
-        jarTransformer.transform(args.inputJar(), outputJar, plans);
+        jarTransformer.transform(args.inputJar(), outputJar, plans, callerOptimization.classes());
 
         System.out.println("Translated classes: " + models.size());
+        if (callerOptimization.loops() > 0) System.out.println("Optimized owned counter loops: " + callerOptimization.loops());
         System.out.println("C++ output written to " + layout.outputDir());
         System.out.println("Rewritten jar written to " + outputJar);
     }
